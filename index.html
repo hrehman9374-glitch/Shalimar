@@ -306,6 +306,12 @@ table.wk td:first-child,table.wk th:first-child{position:static}
 .dsum div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:10px 14px;border-top:1px solid var(--line)}
 .dsum div:first-child{border-top:0}
 .dsum b{font:600 1rem var(--mono)}
+.cbox{margin-top:12px;border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:.84rem}
+.crow{display:grid;grid-template-columns:minmax(0,1.3fr) 1fr 1fr 1fr;gap:6px;padding:8px 10px;border-top:1px solid var(--line);align-items:center}
+.crow span:not(:first-child){text-align:right;font-family:var(--mono)} .crow span:nth-child(3){color:var(--draw)}
+.crow.ch{border-top:0;font:600 .7rem var(--body);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)} .crow.ch span{font-family:var(--body)!important;color:var(--muted)!important}
+.crow.ct{background:var(--soft);font-weight:700} .crow .mini{font-size:.7rem;padding:4px 8px;min-height:28px}
+#commTbl table{min-width:0;font-size:.82rem} #commTbl th,#commTbl td{padding:8px 5px}
 .dsum .tot{background:var(--soft)} .dsum .tot b{font-size:1.15rem}
 .balcard{background:var(--hero,#16120F);color:#fff;border:0}
 .balcard h2{color:#fff}
@@ -387,6 +393,7 @@ table.wk td:first-child,table.wk th:first-child{position:static}
     <section class="card">
       <div class="ehead"><h2>Sales <button type="button" class="edt" data-k="sale">Edit tabs</button></h2><span class="num" id="dSales2" style="color:var(--sale)">£0.00</span></div>
       <div class="rows" id="saleRows"></div>
+      <div class="cbox" id="dComm" hidden></div>
     </section>
     <section class="card">
       <div class="ehead"><h2>Expenses <button type="button" class="edt" data-k="expense">Edit tabs</button></h2><span class="num" id="dExp2" style="color:var(--spend)">£0.00</span></div>
@@ -459,6 +466,7 @@ table.wk td:first-child,table.wk th:first-child{position:static}
     <h2>After money taken out</h2>
     <div class="dsum">
       <div><span>Sales</span><b id="ksS" style="color:var(--sale)">£0.00</b></div>
+      <div id="ksCr"><span>Delivery app commission</span><b id="ksC" style="color:var(--draw)">− £0.00</b></div>
       <div><span>Expenses</span><b id="ksE" style="color:var(--spend)">− £0.00</b></div>
       <div><span>Profit</span><b id="ksP">£0.00</b></div>
       <div><span>Money taken out</span><b id="ksD" style="color:var(--draw)">− £0.00</b></div>
@@ -481,6 +489,12 @@ table.wk td:first-child,table.wk th:first-child{position:static}
       <div class="legend"><span><i style="background:var(--sale)"></i>Sales</span><span><i style="background:var(--spend)"></i>Expenses</span><span><i style="background:var(--ink);height:3px;vertical-align:3px"></i>Profit</span></div>
     </div>
     <div class="chart" id="chart"></div>
+  </section>
+
+  <section class="card" data-in="sum" id="commCard">
+    <div class="ehead"><h2>Delivery apps & commission</h2><button type="button" class="edt" id="commSet">Set commission %</button></div>
+    <div class="tbl" id="commTbl"></div>
+    <p class="thelp" id="commHelp"></p>
   </section>
 
   <section class="card" data-in="sum" id="wbwCard">
@@ -591,6 +605,11 @@ function syncTabs(){
   SALE_CATS=TABS.filter(t=>t.k==="sale").map(t=>t.n);EXP_CATS=TABS.filter(t=>t.k==="expense").map(t=>t.n);
   APPS=TABS.filter(t=>t.k==="sale"&&t.f).map(t=>t.n);FOOD=TABS.filter(t=>t.k==="expense"&&t.f).map(t=>t.n);
   SALE_COL=SALE_CATS.map((c,i)=>PALETTE[i%PALETTE.length]);}
+/* delivery-app commission: rate % per sale tab (t.c); each sale saves the rate it was entered with (x.cr) */
+const tabRate=n=>{const t=TABS.find(t=>t.k==="sale"&&t.n===n);return t&&t.f&&t.c>0?t.c:0};
+const commRate=x=>x.type!=="sale"||!APPS.includes(x.category)?0:(typeof x.cr==="number"?x.cr:tabRate(x.category));
+const commOf=x=>x.type==="sale"&&x.paid!==false?Math.round(x.amount*commRate(x))/100:0;
+const commSum=xs=>Math.round(xs.reduce((a,x)=>a+commOf(x),0)*100)/100;
 const SKEY="shalimar-staff-v1",WAGES="Wages";
 let STAFF=(()=>{try{const t=JSON.parse(localStorage.getItem(SKEY)||"null");if(Array.isArray(t))return t.filter(x=>x&&x.n)}catch(e){}return[{n:"Staff 1"},{n:"Staff 2"},{n:"Staff 3"}]})();
 function saveStaff(){try{localStorage.setItem(SKEY,JSON.stringify(STAFF))}catch(e){toast("Couldn't save staff on this phone",1)}}
@@ -603,7 +622,7 @@ let wkOff=0,wkFor=null;
 const OBKEY="shalimar-opening-v1";
 let OB=(()=>{try{const t=JSON.parse(localStorage.getItem(OBKEY)||"null");if(t&&typeof t.amt==="number"&&/^\d{4}-\d{2}-\d{2}$/.test(t.date))return t}catch(e){}return null})();
 function saveOB(){try{if(OB)localStorage.setItem(OBKEY,JSON.stringify(OB));else localStorage.removeItem(OBKEY);return true}catch(e){toast("Couldn't save on this phone",1);return false}}
-const netOf=x=>x.paid===false?0:x.type==="sale"?x.amount:(x.type==="expense"||x.type==="draw")?-x.amount:0;
+const netOf=x=>x.paid===false?0:x.type==="sale"?x.amount-commOf(x):(x.type==="expense"||x.type==="draw")?-x.amount:0;
 function balTo(d){/* balance at end of day d (inclusive) */const from=OB?OB.date:"0000-00-00";let b=OB?OB.amt:0;
   for(const x of entries)if(x.date>=from&&x.date<=d)b+=netOf(x);return Math.round(b*100)/100}
 const visible=k=>TABS.filter(t=>t.k===k&&!t.hid&&!t.w).map(t=>t.n);
@@ -715,7 +734,7 @@ async function addEntry(type,c,inp,btn,staff){
   if(!db||!canWrite){toast("Saving isn't available in this view",1);return}
   btn.disabled=true;
   const pdb_=type==="expense"&&!staff?btn.parentNode.querySelector(".pd"):null,unpaid=!!pdb_&&pdb_.getAttribute("aria-pressed")==="false";
-  try{const e=await db.collection("entries").add({type,date:day,amount:Math.round(amt*100)/100,category:c,note:staff||"",...(staff?{staff}:{}),...(unpaid?{paid:false}:{}),created:Date.now()});inp.value="";
+  try{const e=await db.collection("entries").add({type,date:day,amount:Math.round(amt*100)/100,category:c,note:staff||"",...(type==="sale"&&tabRate(c)?{cr:tabRate(c)}:{}),...(staff?{staff}:{}),...(unpaid?{paid:false}:{}),created:Date.now()});inp.value="";
     if(pdb_){pdb_.setAttribute("aria-pressed","true");pdb_.textContent="✓ Paid"}
     if(type==="expense"&&pending[c]){const f=pending[c];delete pending[c];const cam=btn.parentNode.querySelector(".cam");if(cam){if(cam.dataset.u)URL.revokeObjectURL(cam.dataset.u);cam.dataset.u="";cam.style.backgroundImage="";cam.classList.remove("has")}
       if(await attachPhoto(e,f))toast(gbp(amt)+" added to "+c+" with receipt"+(unpaid?" · not paid":""))}
@@ -737,12 +756,18 @@ async function addDraw(){const inp=$("drawAmt"),btn=$("drawAdd"),amt=parseFloat(
   try{await db.collection("entries").add({type:"draw",date:day,amount:Math.round(amt*100)/100,category:DRAW,note,created:Date.now()});inp.value="";$("drawNote").value="";toast(gbp(amt)+" recorded as money taken out")}
   catch(e){toast("Couldn't save that. Try again.",1)}btn.disabled=false}
 $("drawAdd").onclick=addDraw;$("drawAmt").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addDraw()}});$("drawNote").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();addDraw()}});
+function dayComm(xs,ts,cm){const el=$("dComm");const apps=APPS.map(n=>{const a=xs.filter(x=>x.type==="sale"&&x.category===n&&x.paid!==false),g=a.reduce((s,x)=>s+x.amount,0);return{n,g,c:commSum(a),r:tabRate(n)}}).filter(r=>r.g);
+  if(!apps.length){el.hidden=true;return}el.hidden=false;const esc=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  el.innerHTML=`<div class="crow ch"><span>App</span><span>Before</span><span>Commission</span><span>After</span></div>`+apps.map(r=>`<div class="crow"><span>${esc(r.n)}</span><span>${gbp(r.g)}</span><span>${r.c?"− "+gbp(r.c):r.r?"":'<button type="button" class="mini setc" data-n="'+esc(r.n)+'">Set %</button>'}</span><span>${gbp(r.g-r.c)}</span></div>`).join("")+
+    `<div class="crow ct"><span>All sales</span><span>${gbp(ts)}</span><span>${cm?"− "+gbp(cm):"–"}</span><span>${gbp(ts-cm)}</span></div>`;
+  el.querySelectorAll(".setc").forEach(b=>b.onclick=()=>openTabs("sale"))}
 function renderDay(){
   const t=iso(new Date()),xs=entries.filter(x=>x.date===day);
   $("dTitle").textContent=day===t?"Today":day===addDays(t,-1)?"Yesterday":parse(day).toLocaleDateString("en-GB",{weekday:"long"});
   $("dSub").textContent=parse(day).toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
   $("dToday").hidden=day===t;
-  const ts=sum(xs,x=>x.type==="sale"),te=sum(xs,x=>x.type==="expense"),tp=ts-te,td=sum(xs,x=>x.type==="draw");
+  const ts=sum(xs,x=>x.type==="sale"),cm=commSum(xs),te=sum(xs,x=>x.type==="expense"),tp=ts-cm-te,td=sum(xs,x=>x.type==="draw");
+  dayComm(xs,ts,cm);
   drawDay(xs,td);
   $("dSales").textContent=$("dSales2").textContent=gbp(ts);$("dExp").textContent=$("dExp2").textContent=gbp(te);
   const p=$("dProfit");p.textContent=gbp(tp);p.className="big num "+(tp<0?"neg":tp>0?"pos":"");
@@ -753,6 +778,7 @@ function renderDay(){
   const meta=$("dMeta");meta.innerHTML="";
   const chip=(txt,cls)=>{const c=document.createElement("span");c.className="chip "+(cls||"");c.textContent=txt;meta.appendChild(c)};
   if(ts&&ls){const d=(ts-ls)/ls*100;chip((d>=0?"▲ ":"▼ ")+Math.abs(d).toFixed(0)+"% sales vs last "+parse(day).toLocaleDateString("en-GB",{weekday:"short"}),d>=0?"up":"down")}
+  if(cm)chip("Commission "+gbp0(cm)+" · sales after "+gbp0(ts-cm),"draw");
   if(ts)chip("Margin "+(tp/ts*100).toFixed(0)+"%");
   if(td)chip("Taken out "+gbp0(td)+" · "+gbp0(tp-td)+" left","draw");
   {const w=sum(xs,x=>x.type==="expense"&&x.category===WAGES);if(ts&&w)chip("Wages "+Math.round(w/ts*100)+"% of sales")}
@@ -761,7 +787,7 @@ function renderDay(){
   if(entries.length)chip("Balance "+gbp0(balTo(day))+(day===iso(new Date())?" now":" at end of day"),"bal");
   if(!xs.length)chip(loaded?"Nothing added for this day yet":"Loading your figures…");
   {const d0=parse(day);const ws=new Date(d0);ws.setDate(d0.getDate()-((d0.getDay()+6)%7));const W=iso(ws);
-   const wk=entries.filter(x=>x.date>=W&&x.date<=day),wsale=sum(wk,x=>x.type==="sale"),wexp=sum(wk,x=>x.type==="expense");
+   const wk=entries.filter(x=>x.date>=W&&x.date<=day),wsale=sum(wk,x=>x.type==="sale"),wexp=sum(wk,x=>x.type==="expense")+commSum(wk);
    if(wk.length)chip("Week so far "+gbp0(wsale)+" sales · "+gbp0(wsale-wexp)+" profit")}
   const tw=sum(xs,x=>x.type==="expense"&&x.category===WAGES);
   $("dExp2").textContent=gbp(te-tw);$("dWage").textContent=gbp(tw);renderStaff();
@@ -781,12 +807,13 @@ function renderSum(){
   $("sumWkNav").hidden=period!=="week";
   if(period==="week"){$("sWkLbl").innerHTML=(sumWk===0?"This week":sumWk===-1?"Last week":sumWk===1?"Next week":"Week of "+short(iso(R.s)))+"<small>"+short(iso(R.s))+" – "+short(iso(R.e))+"</small>";$("sWkNow").hidden=sumWk===0}
   weekTable(R);
-  const ts=sum(list,x=>x.type==="sale"),te=sum(list,x=>x.type==="expense"),tp=ts-te,m=ts?tp/ts*100:null;
+  const ts=sum(list,x=>x.type==="sale"),cm=commSum(list),te=sum(list,x=>x.type==="expense"),tp=ts-cm-te,m=ts?tp/ts*100:null;
+  sumComm(list,ts,cm);$("ksC").textContent="− "+gbp(cm);$("ksCr").hidden=!cm;
   {const td=sum(list,x=>x.type==="draw"),left=tp-td;$("ksS").textContent=gbp(ts);$("ksE").textContent="− "+gbp(te);$("ksP").textContent=gbp(tp);$("ksD").textContent="− "+gbp(td);
    const kl=$("ksL");kl.textContent=gbp(left);kl.style.color=left<0?"var(--bad)":"var(--good)";
    $("ksHelp").textContent=!td?"Nothing taken out in this period.":left<0?"You've taken out "+gbp(-left)+" more than the business made in this period.":"You've taken out "+Math.round(td/(tp>0?tp:1)*100)+"% of the profit."}
   let ps=null,pe=null,pp=null,pm=null;
-  if(R.prev){const pl=inRange(R.prev[0],R.prev[1]);ps=sum(pl,x=>x.type==="sale");pe=sum(pl,x=>x.type==="expense");pp=ps-pe;pm=ps?pp/ps*100:null;if(!pl.length)ps=pe=pp=pm=null}
+  if(R.prev){const pl=inRange(R.prev[0],R.prev[1]);ps=sum(pl,x=>x.type==="sale");pe=sum(pl,x=>x.type==="expense");pp=ps-commSum(pl)-pe;pm=ps?pp/ps*100:null;if(!pl.length)ps=pe=pp=pm=null}
   $("kSales").textContent=gbp(ts);$("kExp").textContent=gbp(te);
   const kp=$("kProfit");kp.textContent=gbp(tp);kp.style.color=tp<0?"#FF8A80":"#5FD8A4";
   $("kMargin").textContent=m==null?"–":m.toFixed(1)+"%";
@@ -808,7 +835,7 @@ function renderSum(){
   const b=[];
   if(R.unit==="day"){for(let d=new Date(R.s);d<=R.e;d.setDate(d.getDate()+1))b.push({k:iso(d),l:String(d.getDate()),s:0,x:0})}
   else{for(let d=new Date(R.s.getFullYear(),R.s.getMonth(),1);d<=R.e;d.setMonth(d.getMonth()+1))b.push({k:iso(d).slice(0,7),l:d.toLocaleDateString("en-GB",{month:"short"}),s:0,x:0})}
-  const bm=new Map(b.map(x=>[x.k,x]));list.forEach(x=>{if(x.paid===false)return;const k=bm.get(R.unit==="day"?x.date:x.date.slice(0,7));if(k){if(x.type==="sale")k.s+=x.amount;else if(x.type==="expense")k.x+=x.amount}});
+  const bm=new Map(b.map(x=>[x.k,x]));list.forEach(x=>{if(x.paid===false)return;const k=bm.get(R.unit==="day"?x.date:x.date.slice(0,7));if(k){if(x.type==="sale"){k.s+=x.amount;k.x+=commOf(x)}else if(x.type==="expense")k.x+=x.amount}});
   $("chartTitle").textContent=R.unit==="day"?"Day by day":"Month by month";
   drawChart(b);drawMix(list.filter(x=>x.type==="sale"),ts);expBars(list.filter(x=>x.type==="expense"),te);table(list);
 }
@@ -827,18 +854,27 @@ $("obSave").onclick=()=>{const t=$("obAmt").value.trim(),d=$("obDate").value;
   if(!t){OB=null;if(saveOB()){toast("Starting balance removed");$("obCancel").onclick();render()}return}
   const v=parseFloat(t.replace(/[£,\s]/g,""));if(isNaN(v)){toast("Enter the amount, like 500.00",1);return}if(!d){toast("Pick the date for this balance",1);return}
   OB={amt:Math.round(v*100)/100,date:d};if(saveOB()){toast("Starting balance "+gbp(OB.amt)+" from "+short(d));$("obCancel").onclick();render()}};
+function sumComm(list,ts,cm){const esc=v=>String(v).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const rows=APPS.map(n=>{const a=list.filter(x=>x.type==="sale"&&x.category===n&&x.paid!==false),g=a.reduce((s,x)=>s+x.amount,0),c=commSum(a);return{n,g,c,r:tabRate(n),o:a.length}});
+  const ag=rows.reduce((s,r)=>s+r.g,0),ac=rows.reduce((s,r)=>s+r.c,0),other=ts-ag;
+  $("commTbl").innerHTML=`<table><thead><tr><th>Sales</th><th>Before</th><th>Comm.</th><th>After</th></tr></thead><tbody>`+
+    rows.map(r=>`<tr><td>${esc(r.n)}<br><small style="color:var(--muted)">${r.r?r.r+"% commission":"commission not set"}</small></td><td>${gbp0(r.g)}</td><td style="color:var(--draw)">${r.c?"− "+gbp0(r.c):"–"}</td><td>${gbp0(r.g-r.c)}</td></tr>`).join("")+
+    `<tr><td>Counter & card</td><td>${gbp0(other)}</td><td>–</td><td>${gbp0(other)}</td></tr></tbody><tfoot><tr><td>Total${ag?`<br><small>apps avg ${(ac/ag*100).toFixed(1)}%</small>`:""}</td><td>${gbp0(ts)}</td><td style="color:var(--draw)">${cm?"− "+gbp0(cm):"–"}</td><td>${gbp0(ts-cm)}</td></tr></tfoot></table>`;
+  const unset=rows.filter(r=>r.g&&!r.r).map(r=>r.n);
+  $("commHelp").textContent=(unset.length?"No commission rate set for "+unset.join(", ")+", so nothing is taken off yet. ":"")+"Profit and the balance use sales after commission. Sales entered before you set a rate use the current rate. Sales entered after keep the rate they were saved with, so a later change won't alter them."}
+$("commSet").onclick=()=>openTabs("sale");
 function wkLbl(a,b){const A=parse(a),B=parse(b),m=d=>d.toLocaleDateString("en-GB",{month:"short"});return a===b?A.getDate()+" "+m(A):A.getMonth()===B.getMonth()?A.getDate()+"–"+B.getDate()+" "+m(B):A.getDate()+" "+m(A)+"–"+B.getDate()+" "+m(B)}
 function weekTable(R){const card=$("wbwCard"),el=$("wbw");
   if(period==="week"){card.hidden=true;return}card.hidden=false;
   const[first]=weekOf(iso(R.s)),last=iso(R.e),rows=[];
-  const rs=iso(R.s);for(let w0=first;w0<=last;w0=addDays(w0,7)){const ws=w0<rs?rs:w0,w6=addDays(w0,6),we=w6>last?last:w6,part=ws!==w0||we!==w6,xs=entries.filter(x=>x.date>=ws&&x.date<=we),sl=sum(xs,x=>x.type==="sale"),ex=sum(xs,x=>x.type==="expense"),wg=sum(xs,x=>x.type==="expense"&&x.category===WAGES),dr=sum(xs,x=>x.type==="draw");
-    rows.push({ws,we,w0,part,sl,ex,wg,dr,pr:sl-ex,n:xs.length,bal:balTo(we)})}
+  const rs=iso(R.s);for(let w0=first;w0<=last;w0=addDays(w0,7)){const ws=w0<rs?rs:w0,w6=addDays(w0,6),we=w6>last?last:w6,part=ws!==w0||we!==w6,xs=entries.filter(x=>x.date>=ws&&x.date<=we),sl=sum(xs,x=>x.type==="sale"),ex=sum(xs,x=>x.type==="expense"),cm=commSum(xs),wg=sum(xs,x=>x.type==="expense"&&x.category===WAGES),dr=sum(xs,x=>x.type==="draw");
+    rows.push({ws,we,w0,part,sl,cm,ex,wg,dr,pr:sl-cm-ex,n:xs.length,bal:balTo(we)})}
   const shown=rows.filter(r=>r.n).reverse();
   if(!shown.length){el.innerHTML='<p class="empty">Nothing recorded in this period.</p>';return}
-  let T={sl:0,ex:0,wg:0,pr:0,dr:0};
-  const body=shown.map(r=>{T.sl+=r.sl;T.ex+=r.ex;T.wg+=r.wg;T.pr+=r.pr;T.dr+=r.dr;
-    return `<tr data-ws="${r.w0}"><td>${wkLbl(r.ws,r.we)}${r.part?' <span class="tag">part</span>':""}</td><td class="st">${gbp0(r.sl)}</td><td class="xt">${gbp0(r.ex)}</td><td>${gbp0(r.wg)}</td><td class="${r.pr<0?"neg":"pos"}">${gbp0(r.pr)}</td><td>${r.sl?Math.round(r.pr/r.sl*100)+"%":"–"}</td><td style="color:var(--draw)">${r.dr?gbp0(r.dr):"–"}</td><td class="${r.pr-r.dr<0?"neg":""}">${gbp0(r.pr-r.dr)}</td><td style="font-weight:700">${gbp0(r.bal)}</td></tr>`}).join("");
-  el.innerHTML=`<table><thead><tr><th>Week</th><th>Sales</th><th>Expenses</th><th>Wages</th><th>Profit</th><th>Margin</th><th>Taken out</th><th>Left</th><th>Balance</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td>Total</td><td>${gbp0(T.sl)}</td><td>${gbp0(T.ex)}</td><td>${gbp0(T.wg)}</td><td class="${T.pr<0?"neg":"pos"}">${gbp0(T.pr)}</td><td>${T.sl?Math.round(T.pr/T.sl*100)+"%":"–"}</td><td style="color:var(--draw)">${gbp0(T.dr)}</td><td class="${T.pr-T.dr<0?"neg":""}">${gbp0(T.pr-T.dr)}</td><td style="font-weight:700">${gbp0(shown.length?shown[0].bal:0)}</td></tr></tfoot></table>`;
+  let T={sl:0,cm:0,ex:0,wg:0,pr:0,dr:0};
+  const body=shown.map(r=>{T.sl+=r.sl;T.cm+=r.cm;T.ex+=r.ex;T.wg+=r.wg;T.pr+=r.pr;T.dr+=r.dr;
+    return `<tr data-ws="${r.w0}"><td>${wkLbl(r.ws,r.we)}${r.part?' <span class="tag">part</span>':""}</td><td class="st">${gbp0(r.sl)}</td><td style="color:var(--draw)">${r.cm?gbp0(r.cm):"–"}</td><td class="xt">${gbp0(r.ex)}</td><td>${gbp0(r.wg)}</td><td class="${r.pr<0?"neg":"pos"}">${gbp0(r.pr)}</td><td>${r.sl?Math.round(r.pr/r.sl*100)+"%":"–"}</td><td style="color:var(--draw)">${r.dr?gbp0(r.dr):"–"}</td><td class="${r.pr-r.dr<0?"neg":""}">${gbp0(r.pr-r.dr)}</td><td style="font-weight:700">${gbp0(r.bal)}</td></tr>`}).join("");
+  el.innerHTML=`<table><thead><tr><th>Week</th><th>Sales</th><th>Comm.</th><th>Expenses</th><th>Wages</th><th>Profit</th><th>Margin</th><th>Taken out</th><th>Left</th><th>Balance</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td>Total</td><td>${gbp0(T.sl)}</td><td style="color:var(--draw)">${gbp0(T.cm)}</td><td>${gbp0(T.ex)}</td><td>${gbp0(T.wg)}</td><td class="${T.pr<0?"neg":"pos"}">${gbp0(T.pr)}</td><td>${T.sl?Math.round(T.pr/T.sl*100)+"%":"–"}</td><td style="color:var(--draw)">${gbp0(T.dr)}</td><td class="${T.pr-T.dr<0?"neg":""}">${gbp0(T.pr-T.dr)}</td><td style="font-weight:700">${gbp0(shown.length?shown[0].bal:0)}</td></tr></tfoot></table>`;
   el.querySelectorAll("tbody tr").forEach(tr=>tr.onclick=()=>{const[cw]=weekOf(iso(new Date()));sumWk=Math.round((parse(tr.dataset.ws)-parse(cw))/(7*864e5));
     period="week";document.querySelectorAll(".periods button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.p==="week"));renderSum();renderBook();updateShare();window.scrollTo({top:0,behavior:"smooth"})})}
 function nice(v){if(v<=0)return 100;const p=Math.pow(10,Math.floor(Math.log10(v)));const f=v/p;return(f<=1?1:f<=2?2:f<=5?5:10)*p}
@@ -896,7 +932,7 @@ function renderBook(){
   if(!list.length){el.innerHTML=`<p class="empty">${entries.length?(filter==="unpaid"?"Nothing owed. Every bill is paid.":tabFilter?"Nothing for "+tabFilter.split("|")[1]+" in this period. Try another month at the top.":filter==="receipts"?"No receipt photos in this period. Tap the camera next to an expense to add one.":"Nothing recorded here for this period."):"No entries yet. Add your first sale or expense on the Daily sheet."}</p>`;return}
   const days=new Map();[...list].sort((a,b)=>b.date.localeCompare(a.date)||(b.created||0)-(a.created||0)).forEach(x=>{if(!days.has(x.date))days.set(x.date,[]);days.get(x.date).push(x)});
   el.innerHTML="";
-  days.forEach((xs,d)=>{const net=xs.reduce((a,x)=>a+(x.paid===false?0:x.type==="sale"?x.amount:x.type==="expense"||(filter==="draw"&&x.type==="draw")?-x.amount:0),0);
+  days.forEach((xs,d)=>{const net=xs.reduce((a,x)=>a+(x.paid===false?0:x.type==="sale"?x.amount-commOf(x):x.type==="expense"||(filter==="draw"&&x.type==="draw")?-x.amount:0),0);
     const h=document.createElement("div");h.className="day";h.innerHTML=`<span>${short(d)}</span><span class="num ${net<0?"neg":"pos"}">${net>=0?"+":""}${gbp(net)}</span>`;el.appendChild(h);
     xs.forEach(x=>el.appendChild(bookRow(x)))});
 }
@@ -939,8 +975,9 @@ function dayText(){
   SALE_CATS.forEach(c=>{const v=sum(xs,x=>x.type==="sale"&&x.category===c);if(v)t+="• "+c+": "+gbp(v)+"\n"});
   t+="\n*Expenses: "+gbp(te)+"*\n";
   EXP_CATS.forEach(c=>{const v=sum(xs,x=>x.type==="expense"&&x.category===c);if(v){t+="• "+c+": "+gbp(v)+"\n";if(c===WAGES)STAFF.forEach(p=>{const e=xs.find(x=>x.category===WAGES&&x.staff===p.n&&x.src==="shift"),w=sum(xs,x=>x.category===WAGES&&x.staff===p.n);if(w)t+="   – "+p.n+": "+(e?e.in+"–"+e.out+" ("+fmtH(e.hours)+") · ":"")+gbp(w)+"\n"})}});
-  t+="\n*Profit: "+gbp(ts-te)+"*"+(ts?" ("+((ts-te)/ts*100).toFixed(0)+"% margin)":"");
-  {const td=sum(xs,x=>x.type==="draw");if(td)t+="\nMoney taken out: "+gbp(td)+"\n*Left in business: "+gbp(ts-te-td)+"*"}
+  {const cm=commSum(xs);if(cm){t+="\n*Commission: "+gbp(cm)+"*\n";APPS.forEach(n=>{const c=commSum(xs.filter(x=>x.type==="sale"&&x.category===n));if(c)t+="• "+n+": "+gbp(c)+"\n"});t+="Sales after commission: "+gbp(ts-cm)+"\n"}
+  const pf=ts-cm-te;t+="\n*Profit: "+gbp(pf)+"*"+(ts?" ("+(pf/ts*100).toFixed(0)+"% margin)":"");
+  {const td=sum(xs,x=>x.type==="draw");if(td)t+="\nMoney taken out: "+gbp(td)+"\n*Left in business: "+gbp(pf-td)+"*"}}
   return t+owedText()}
 function sumText(){
   const R=range(period),list=inRange(R.s,R.e),ts=sum(list,x=>x.type==="sale"),te=sum(list,x=>x.type==="expense");
@@ -948,8 +985,9 @@ function sumText(){
   SALE_CATS.forEach(c=>{const v=sum(list,x=>x.type==="sale"&&x.category===c);if(v)t+="• "+c+": "+gbp(v)+"\n"});
   t+="\n*Expenses: "+gbp(te)+"*\n";
   EXP_CATS.forEach(c=>{const v=sum(list,x=>x.type==="expense"&&x.category===c);if(v){t+="• "+c+": "+gbp(v)+"\n";if(c===WAGES)STAFF.forEach(p=>{const w=sum(list,x=>x.category===WAGES&&x.staff===p.n),h=list.filter(x=>x.category===WAGES&&x.staff===p.n).reduce((a,x)=>a+(x.hours||0),0);if(w)t+="   – "+p.n+": "+(h?fmtH(h)+" · ":"")+gbp(w)+"\n"})}});
-  t+="\n*Profit: "+gbp(ts-te)+"*"+(ts?" ("+((ts-te)/ts*100).toFixed(1)+"% margin)":"");
-  {const td=sum(list,x=>x.type==="draw");if(td)t+="\nMoney taken out: "+gbp(td)+"\n*Left in business: "+gbp(ts-te-td)+"*"}
+  const cmS=commSum(list);if(cmS){t+="\n*Commission: "+gbp(cmS)+"*\n";APPS.forEach(n=>{const a=list.filter(x=>x.type==="sale"&&x.category===n),c=commSum(a);if(c)t+="• "+n+": "+gbp(sum(a,()=>true))+" → "+gbp(sum(a,()=>true)-c)+" after "+gbp(c)+"\n"});t+="Sales after commission: "+gbp(ts-cmS)+"\n"}
+  t+="\n*Profit: "+gbp(ts-cmS-te)+"*"+(ts?" ("+((ts-cmS-te)/ts*100).toFixed(1)+"% margin)":"");
+  {const td=sum(list,x=>x.type==="draw");if(td)t+="\nMoney taken out: "+gbp(td)+"\n*Left in business: "+gbp(ts-cmS-te-td)+"*"}
   if(entries.length){const s0=iso(R.s),e0=iso(R.e),today=iso(new Date()),end=e0>today?today:e0,started=OB&&OB.date>s0,bf=period==="all"?(OB?OB.amt:0):started?OB.amt:balTo(addDays(s0,-1));t+="\n\nBrought forward: "+gbp(bf)+"\n*Balance "+(end===today?"now":"at "+short(end))+": "+gbp(balTo(end<s0?s0:end))+"*"}
   {const w=sum(list,x=>x.type==="expense"&&x.category===WAGES);if(ts&&w)t+="\nWages: "+Math.round(w/ts*100)+"% of sales"}
   const nd=new Set(list.filter(x=>x.type==="sale").map(x=>x.date)).size;if(nd)t+="\nAverage sales per day: "+gbp(ts/nd);
@@ -971,13 +1009,18 @@ function drawTabs(){
   $("tsFlagLbl").textContent=tk==="sale"?"Delivery app (counts in the apps %)":"Food stock (counts in food cost %)";
   $("tsNew").placeholder=SF?"e.g. Ali":tk==="sale"?"e.g. Phone orders":"e.g. Booker";
   $("tsNewLbl").textContent=SF?"Add a staff member":"Add a new tab";
-  $("tsHelp").textContent=SF?"Set each person's hourly rate once. A new rate only applies to shifts saved after you change it. Type over a name to rename. Removing someone who has been paid before only hides them, so your wage totals stay correct.":"Rename a tab by typing over its name. Removing a tab with past figures only hides it, so your totals stay correct.";
+  $("tsHelp").textContent=SF?"Set each person's hourly rate once. A new rate only applies to shifts saved after you change it. Type over a name to rename. Removing someone who has been paid before only hides them, so your wage totals stay correct.":(tk==="sale"?"Tick Delivery app for Just Eat, Uber Eats and Deliveroo, then enter the commission % each one takes. ":"")+"Rename a tab by typing over its name. Removing a tab with past figures only hides it, so your totals stay correct.";
   const el=$("tsList");el.innerHTML="";const mine=SF?STAFF:TABS.filter(t=>t.k===tk&&!t.w);
   if(SF&&!mine.length)el.innerHTML='<p class="thelp">No staff yet. Add the first one below.</p>';
   mine.forEach((t,i)=>{const used=SF?entries.some(x=>x.category===WAGES&&x.staff===t.n):entries.some(x=>x.type===tk&&x.category===t.n);
     const r=document.createElement("div");r.className="titem"+(t.hid?" hid":"");
     r.innerHTML=`<input class="tn" maxlength="40" aria-label="Tab name"><div class="tb"><button type="button" class="mini up" aria-label="Move up">↑</button><button type="button" class="mini dn" aria-label="Move down">↓</button><button type="button" class="mini rm"></button></div><div class="tf"><label class="chk"><input type="checkbox" class="fl"> ${tk==="sale"?"Delivery app":"Food stock"}</label><span></span></div>`;
     const inp=r.querySelector(".tn");inp.value=t.n;r.querySelector(".fl").checked=!!t.f;
+    if(tk==="sale"&&t.f){const lc=document.createElement("label");lc.className="rate";lc.innerHTML='Commission <input inputmode="decimal" placeholder="0" aria-label="Commission percent"> %';
+      const ci=lc.querySelector("input");ci.value=t.c?String(t.c):"";
+      ci.addEventListener("change",()=>{const v=parseFloat(ci.value.replace(/[%,\s]/g,""));if(ci.value.trim()===""||v===0){delete t.c}else if(!(v>0)||v>60){toast("Enter a commission like 14 or 30",1);ci.value=t.c?String(t.c):"";return}else t.c=Math.round(v*100)/100;
+        ci.value=t.c?String(t.c):"";saveTabs();syncTabs();toast(t.c?t.n+": "+t.c+"% commission on new sales":t.n+": no commission")});
+      r.querySelector(".tf").appendChild(lc)}
     r.querySelector(".tf span").textContent=t.hid?"Hidden from the daily sheet":used?(SF?"Has been paid before":"Has past figures"):"";
     if(SF){r.querySelector(".tf label").hidden=true;const lr=document.createElement("label");lr.className="rate";lr.innerHTML='£<input inputmode="decimal" placeholder="rate" aria-label="Hourly rate"> per hour';
       const ri=lr.querySelector("input");ri.value=t.rate?t.rate.toFixed(2):"";
@@ -987,7 +1030,7 @@ function drawTabs(){
     r.querySelector(".up").disabled=i===0;r.querySelector(".dn").disabled=i===mine.length-1;
     const rm=r.querySelector(".rm");rm.textContent=t.hid?"Show":"Remove";
     inp.addEventListener("change",()=>renameTab(t,inp));
-    r.querySelector(".fl").onchange=e=>{t.f=e.target.checked;saveTabs();syncTabs()};
+    r.querySelector(".fl").onchange=e=>{t.f=e.target.checked;saveTabs();syncTabs();if(tk==="sale")drawTabs()};
     r.querySelector(".up").onclick=()=>moveTab(t,-1);r.querySelector(".dn").onclick=()=>moveTab(t,1);
     rm.onclick=()=>{if(t.hid){t.hid=false;SF?saveStaff():saveTabs();drawTabs();toast(t.n+" is back on the daily sheet");return}
       if(!SF&&visible(tk).length<=1){toast("Keep at least one tab",1);return}
@@ -1311,7 +1354,7 @@ $("clearEx").onclick=doBackup;$("bkSave").onclick=doBackup;$("backupTop").onclic
 $("csvBtn").onclick=async()=>{const R=range(period),list=inRange(R.s,R.e).sort((a,b)=>a.date.localeCompare(b.date));
   if(!list.length){toast("Nothing to export for this period",1);return}
   const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-  const csv="Date,Type,Tab,Amount (GBP),Note,Staff,In,Out,Hours,Rate,Status,Bill date\n"+list.map(x=>[x.date,x.type==="sale"?"Sale":x.type==="draw"?"Taken out":"Expense",q(x.category),x.amount.toFixed(2),q(x.note||""),q(x.staff||""),x.in||"",x.out||"",x.hours!=null?x.hours:"",x.rate!=null?x.rate:"",x.type!=="expense"?"":x.paid===false?"Not paid":x.billDate?"Paid later":"Paid",x.billDate||""].join(",")).join("\n");
+  const csv="Date,Type,Tab,Amount (GBP),Commission %,Commission (GBP),Note,Staff,In,Out,Hours,Rate,Status,Bill date\n"+list.map(x=>[x.date,x.type==="sale"?"Sale":x.type==="draw"?"Taken out":"Expense",q(x.category),x.amount.toFixed(2),commRate(x)||"",commOf(x)?commOf(x).toFixed(2):"",q(x.note||""),q(x.staff||""),x.in||"",x.out||"",x.hours!=null?x.hours:"",x.rate!=null?x.rate:"",x.type!=="expense"?"":x.paid===false?"Not paid":x.billDate?"Paid later":"Paid",x.billDate||""].join(",")).join("\n");
   if(await shareFile("shalimar-grill-"+iso(R.s)+"-to-"+iso(R.e)+".csv",csv,"text/csv"))toast("CSV ready")};
 function parseCSV(t){const rows=[];let row=[],f="",q=false;
   for(let i=0;i<t.length;i++){const c=t[i];
